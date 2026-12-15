@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Електронна бібліотека ліцею: каталог книг, бронювання, події та читацький квиток.">
+  <title>Бібліотека ліцею</title>
+
+  <!-- Tailwind CSS через CDN. Фірмові кольори налаштовані нижче. -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { green: '#67ac01', greenDark: '#4f8500', greenSoft: '#f0f8e6',
+                     orange: '#f38a0a', orangeDark: '#d87500', orangeSoft: '#fff4e5' }
+          },
+          boxShadow: {
+            soft: '0 10px 30px rgba(15, 23, 42, .06)',
+            lift: '0 16px 40px rgba(15, 23, 42, .10)'
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root { color-scheme: light; }
+    html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+    body { -webkit-font-smoothing: antialiased; }
+    button, input, select { min-height: 44px; }
+    input, select { font-size: 16px !important; }
+    .hide-scrollbar { scrollbar-width: none; }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .snap-row { scroll-snap-type: x mandatory; }
+    .snap-card { scroll-snap-align: start; }
+    .skeleton { background: linear-gradient(90deg,#f1f5f9 25%,#e2e8f0 50%,#f1f5f9 75%); background-size: 200% 100%; animation: shimmer 1.35s infinite; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+    .spinner { width:17px;height:17px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:spin .7s linear infinite;vertical-align:middle; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    .modal-backdrop { background:rgba(15,23,42,.48); }
+    .modal-panel { animation: modal-in .2s ease-out; }
+    @keyframes modal-in { from { transform:translateY(18px);opacity:.7 } to { transform:translateY(0);opacity:1 } }
+    .ticket-pattern { background-image: radial-gradient(rgba(255,255,255,.17) 1px,transparent 1px); background-size: 12px 12px; }
+    #ticketQr img, #ticketQr canvas { margin:auto; }
+    @media(min-width:640px) { .modal-panel { border-radius:1.5rem; } }
+    #bookingCover > div { min-height:0; }
+    #closeBooking, #clearSearch { min-width:44px; min-height:44px; width:44px; height:44px; }
+    #searchInput::-webkit-search-cancel-button { display:none; }
+    @media print {
+      body > header, body > footer, body > nav, #bookingModal, main > section:not(#ticket), #ticket > div > div:first-child { display:none !important; }
+      #ticketPrint, #ticketPrint * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+      body * { visibility:hidden !important; }
+      #ticketPrint, #ticketPrint * { visibility:visible !important; }
+      #ticketPrint { position:absolute;inset:0;margin:0 auto;width:100%;box-shadow:none !important; }
+      .no-print { display:none !important; }
+      @page { margin:12mm; }
+    }
+  </style>
+</head>
+<body class="bg-white text-slate-800">
+  <header class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
+      <a href="#home" class="flex items-center gap-3" aria-label="На головну">
+        <div class="grid h-10 w-10 place-items-center rounded-xl bg-brand-green text-white">
+          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 5.5v15.2M8 7h8M8 11h8"/></svg>
+        </div>
+        <div>
+          <p class="text-sm font-bold leading-tight tracking-tight">Бібліотека ліцею</p>
+          <p class="text-xs text-slate-500">Твій простір знань</p>
+        </div>
+      </a>
+      <nav class="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
+        <a class="hover:text-brand-green" href="#new">Новинки</a>
+        <a class="hover:text-brand-green" href="#catalog">Каталог</a>
+        <a class="hover:text-brand-green" href="#events">Події</a>
+      </nav>
+      <button id="headerTicketBtn" class="hidden min-h-10 items-center gap-2 rounded-xl border border-brand-green/30 px-3 text-sm font-semibold text-brand-green hover:bg-brand-greenSoft sm:flex">
+        <span>Мій квиток</span><span id="headerTicketId" class="hidden rounded-md bg-brand-greenSoft px-2 py-1 text-xs"></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="home" class="pb-24 md:pb-10">
+    <section class="mx-auto max-w-7xl px-4 pb-10 pt-10 sm:px-6 sm:pt-16 lg:px-8">
+      <div class="grid items-center gap-8 md:grid-cols-[1.1fr_.9fr]">
+        <div>
+          <span class="inline-flex items-center gap-2 rounded-full bg-brand-greenSoft px-3 py-1.5 text-xs font-semibold text-brand-greenDark"><span class="h-2 w-2 rounded-full bg-brand-green"></span> Бібліотека завжди поруч</span>
+          <h1 class="mt-5 max-w-2xl text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">Знайди свою <span class="text-brand-green">наступну</span> історію.</h1>
+          <p class="mt-5 max-w-xl text-base leading-7 text-slate-600">Обирай книги, бронюй у кілька кліків та стеж за подіями бібліотеки. Усе необхідне — в одному місці.</p>
+          <div class="mt-7 flex flex-wrap gap-3">
+            <a href="#catalog" class="inline-flex min-h-12 items-center justify-center rounded-xl bg-brand-orange px-5 font-semibold text-white shadow-sm transition hover:bg-brand-orangeDark">Переглянути каталог <span class="ml-2">→</span></a>
+            <button id="heroTicketBtn" class="min-h-12 rounded-xl border border-slate-200 px-5 font-semibold text-slate-700 transition hover:bg-slate-50">Мій е-квиток</button>
+          </div>
+          <div class="mt-8 flex gap-7 text-sm text-slate-500">
+            <div><span id="heroBookCount" class="block text-2xl font-bold text-slate-900">—</span>книг у каталозі</div>
+            <div><span id="heroEventCount" class="block text-2xl font-bold text-slate-900">—</span>подій</div>
+          </div>
+        </div>
+        <div class="relative mx-auto w-full max-w-lg">
+          <div class="absolute -left-4 top-8 h-24 w-24 rounded-full bg-brand-orangeSoft blur-2xl"></div>
+          <div class="absolute -bottom-3 right-2 h-32 w-32 rounded-full bg-brand-greenSoft blur-2xl"></div>
+          <div class="relative overflow-hidden rounded-[2rem] bg-slate-50 p-5 shadow-soft sm:p-8">
+            <div class="grid grid-cols-2 gap-3">
+              <div class="mt-8 rotate-[-4deg] rounded-2xl bg-white p-3 shadow-soft"><div class="aspect-[3/4] rounded-xl bg-gradient-to-br from-emerald-100 to-emerald-300 p-4"><div class="h-full rounded-lg border border-white/70 p-3"><span class="text-xs font-bold uppercase tracking-widest text-emerald-800">Читай</span><div class="mt-10 h-2 w-12 rounded bg-emerald-800/60"></div><div class="mt-2 h-2 w-20 rounded bg-emerald-800/40"></div></div></div><p class="mt-3 text-xs font-semibold">Нові відкриття</p></div>
+              <div class="rounded-2xl bg-white p-3 shadow-soft"><div class="aspect-[3/4] rounded-xl bg-gradient-to-br from-orange-100 to-amber-300 p-4"><div class="h-full rounded-lg border border-white/70 p-3"><span class="text-xs font-bold uppercase tracking-widest text-amber-900">Ідеї</span><div class="mt-10 h-2 w-12 rounded bg-amber-900/60"></div><div class="mt-2 h-2 w-20 rounded bg-amber-900/40"></div></div></div><p class="mt-3 text-xs font-semibold">Твоя бібліотека</p></div>
+            </div>
+            <div class="mt-5 flex items-center justify-between rounded-xl border border-slate-100 bg-white p-4"><div><p class="text-xs text-slate-500">Час для читання</p><p class="font-semibold">Почни з однієї сторінки</p></div><span class="grid h-10 w-10 place-items-center rounded-full bg-brand-greenSoft text-xl text-brand-green">✦</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="new" class="border-y border-slate-100 bg-slate-50/70 py-10 sm:py-14">
+      <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div class="mb-6 flex items-end justify-between gap-4"><div><p class="text-xs font-bold uppercase tracking-[.18em] text-brand-orange">Щойно на полицях</p><h2 class="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Новинки бібліотеки</h2></div><a href="#catalog" class="shrink-0 text-sm font-semibold text-brand-green hover:text-brand-greenDark">Увесь каталог →</a></div>
+        <div id="newBooks" class="snap-row hide-scrollbar -mx-4 flex gap-4 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4"><div class="skeleton h-64 min-w-[78%] rounded-2xl sm:min-w-0"></div><div class="skeleton hidden h-64 rounded-2xl sm:block"></div><div class="skeleton hidden h-64 rounded-2xl sm:block"></div></div>
+      </div>
+    </section>
+
+    <section id="catalog" class="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+      <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p class="text-xs font-bold uppercase tracking-[.18em] text-brand-green">Обирай та відкривай</p><h2 class="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Каталог книг</h2><p class="mt-2 text-sm text-slate-500">Знайди потрібну книгу за назвою, автором або номером.</p></div><p id="catalogCount" class="text-sm text-slate-500"></p></div>
+      <div class="mt-6 space-y-4">
+        <div class="relative">
+          <svg class="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="searchInput" type="search" autocomplete="off" placeholder="Пошук за назвою, автором або ID..." class="h-12 w-full rounded-xl border border-slate-200 bg-white pl-12 pr-12 outline-none transition placeholder:text-slate-400 focus:border-brand-green focus:ring-4 focus:ring-brand-green/10">
+          <button id="clearSearch" aria-label="Очистити пошук" class="absolute right-2 top-1/2 hidden h-9 w-9 -translate-y-1/2 rounded-lg text-slate-400 hover:bg-slate-100">✕</button>
+        </div>
+        <div class="flex flex-col gap-3 sm:flex-row">
+          <div class="min-w-0 flex-1"><label for="genreFilter" class="mb-1.5 block text-xs font-semibold text-slate-500">Жанр</label><select id="genreFilter" class="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-none focus:border-brand-green"><option value="">Усі жанри</option></select></div>
+          <div class="min-w-0 flex-1"><label for="statusFilter" class="mb-1.5 block text-xs font-semibold text-slate-500">Статус</label><select id="statusFilter" class="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-none focus:border-brand-green"><option value="">Усі статуси</option><option value="Вільна">Вільна</option><option value="Заброньована">Заброньована</option></select></div>
+        </div>
+        <div id="genreChips" class="hide-scrollbar snap-row flex gap-2 overflow-x-auto pb-1"></div>
+      </div>
+      <div id="booksGrid" class="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"><div class="skeleton h-80 rounded-2xl"></div><div class="skeleton h-80 rounded-2xl"></div><div class="skeleton h-80 rounded-2xl"></div><div class="skeleton h-80 rounded-2xl"></div></div>
+      <div id="emptyBooks" class="hidden rounded-2xl border border-dashed border-slate-300 py-14 text-center"><div class="text-3xl">⌕</div><p class="mt-3 font-semibold">Книг не знайдено</p><p class="mt-1 text-sm text-slate-500">Спробуй змінити пошуковий запит або фільтри.</p></div>
+    </section>
+
+    <section id="events" class="bg-slate-50 py-12 sm:py-16">
+      <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div class="mb-7"><p class="text-xs font-bold uppercase tracking-[.18em] text-brand-orange">Не лише читання</p><h2 class="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Події бібліотеки</h2><p class="mt-2 text-sm text-slate-500">Зустрічі, обговорення та цікаві активності.</p></div>
+        <div id="eventsGrid" class="grid gap-5 md:grid-cols-2 lg:grid-cols-3"><div class="skeleton h-72 rounded-2xl"></div><div class="skeleton h-72 rounded-2xl"></div></div>
+        <div id="emptyEvents" class="hidden rounded-2xl border border-dashed border-slate-300 bg-white py-12 text-center text-sm text-slate-500">Найближчим часом подій не заплановано.</div>
+      </div>
+    </section>
+
+    <section id="ticket" class="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+      <div class="grid gap-8 lg:grid-cols-[.9fr_1.1fr] lg:items-center">
+        <div><p class="text-xs font-bold uppercase tracking-[.18em] text-brand-green">Приєднуйся до читачів</p><h2 class="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Твій читацький квиток</h2><p class="mt-3 max-w-lg leading-7 text-slate-600">Заповни коротку форму, щоб зареєструватися в бібліотеці. Електронний квиток з QR-кодом збережеться в цьому браузері.</p><ul class="mt-5 space-y-3 text-sm text-slate-600"><li class="flex gap-3"><span class="text-brand-green">✓</span> Швидке бронювання книг</li><li class="flex gap-3"><span class="text-brand-green">✓</span> Персональний номер читача</li><li class="flex gap-3"><span class="text-brand-green">✓</span> QR-код для ідентифікації</li></ul></div>
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-soft sm:p-7">
+          <div id="registerFormWrap">
+            <h3 class="text-lg font-bold">Реєстрація читача</h3><p class="mt-1 text-sm text-slate-500">Усі поля обов'язкові.</p>
+            <form id="registerForm" class="mt-5 space-y-4">
+              <div><label for="readerName" class="mb-1.5 block text-sm font-medium">ПІБ</label><input id="readerName" name="name" required maxlength="120" autocomplete="name" placeholder="Наприклад, Іваненко Іван Іванович" class="w-full rounded-xl border border-slate-200 px-4 outline-none focus:border-brand-green focus:ring-4 focus:ring-brand-green/10"></div>
+              <div><label for="readerGrade" class="mb-1.5 block text-sm font-medium">Клас</label><input id="readerGrade" name="grade" required maxlength="20" placeholder="Наприклад, 11-А" class="w-full rounded-xl border border-slate-200 px-4 outline-none focus:border-brand-green focus:ring-4 focus:ring-brand-green/10"></div>
+              <div><label for="readerEmail" class="mb-1.5 block text-sm font-medium">Email</label><input id="readerEmail" name="email" type="email" required maxlength="160" autocomplete="email" placeholder="name@example.com" class="w-full rounded-xl border border-slate-200 px-4 outline-none focus:border-brand-green focus:ring-4 focus:ring-brand-green/10"></div>
+              <button id="registerBtn" type="submit" class="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-orange px-5 font-semibold text-white transition hover:bg-brand-orangeDark disabled:cursor-not-allowed disabled:opacity-60">Отримати квиток</button>
+            </form>
+          </div>
+          <div id="ticketArea" class="hidden">
+            <div class="mb-4 flex items-center justify-between gap-3"><div><h3 class="text-lg font-bold">Електронний квиток</h3><p class="text-sm text-slate-500">Збережи його або покажи бібліотекарю.</p></div><span class="rounded-full bg-brand-greenSoft px-3 py-1 text-xs font-semibold text-brand-greenDark">Активний</span></div>
+            <div id="ticketPrint" class="overflow-hidden rounded-2xl border-2 border-brand-green bg-white shadow-soft">
+              <div class="ticket-pattern bg-brand-green px-5 py-4 text-white"><div class="flex items-center justify-between"><div><p class="text-xs font-semibold uppercase tracking-[.18em] text-white/80">Ліцейна бібліотека</p><p class="mt-1 text-xl font-bold">Читацький квиток</p></div><div class="grid h-10 w-10 place-items-center rounded-xl bg-white/15 text-2xl">▤</div></div></div>
+              <div class="grid gap-4 p-5 sm:grid-cols-[1fr_120px] sm:items-center"><div class="min-w-0"><p class="text-xs text-slate-500">ЧИТАЧ</p><p id="ticketName" class="mt-1 break-words text-lg font-bold text-slate-900"></p><p class="mt-3 text-xs text-slate-500">КЛАС</p><p id="ticketGrade" class="mt-1 font-semibold"></p><p class="mt-3 text-xs text-slate-500">НОМЕР КВИТКА</p><p id="ticketId" class="mt-1 font-mono text-lg font-bold tracking-wide text-brand-greenDark"></p></div><div class="rounded-xl border border-slate-100 p-2 text-center"><div id="ticketQr" class="min-h-[104px]"></div><p class="mt-1 text-[10px] text-slate-400">QR-код квитка</p></div></div>
+              <div class="h-2 bg-brand-orange"></div>
+            </div>
+            <div class="no-print mt-4 grid grid-cols-2 gap-2"><button id="downloadTicketBtn" class="rounded-xl border border-slate-200 px-3 text-sm font-semibold hover:bg-slate-50">↓ Завантажити PNG</button><button id="printTicketBtn" class="rounded-xl border border-slate-200 px-3 text-sm font-semibold hover:bg-slate-50">Друк PDF</button></div>
+            <button id="resetTicketBtn" class="no-print mt-3 min-h-10 w-full text-sm font-medium text-slate-500 underline underline-offset-4 hover:text-slate-800">Створити новий квиток / скинути</button>
+          </div>
+          <p id="registerMessage" role="status" class="mt-3 text-sm" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white">
+    <div class="mx-auto grid max-w-7xl gap-8 px-4 py-9 sm:grid-cols-2 sm:px-6 lg:grid-cols-3 lg:px-8">
+      <div><div class="flex items-center gap-2"><span class="grid h-8 w-8 place-items-center rounded-lg bg-brand-green text-white">▤</span><span class="font-bold">Бібліотека ліцею</span></div><p class="mt-3 max-w-xs text-sm leading-6 text-slate-500">Місце, де знаходяться відповіді, народжуються ідеї та починаються нові історії.</p></div>
+      <div><h3 class="font-semibold">Навігація</h3><div class="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-500"><a class="hover:text-brand-green" href="#new">Новинки</a><a class="hover:text-brand-green" href="#catalog">Каталог</a><a class="hover:text-brand-green" href="#events">Події</a><a class="hover:text-brand-green" href="#ticket">Е-квиток</a></div></div>
+      <div><h3 class="font-semibold">Графік роботи</h3><p class="mt-3 text-sm leading-6 text-slate-500">Понеділок — п'ятниця<br>За графіком роботи ліцею<br><span class="text-xs">Актуальний розклад уточнюйте у бібліотеці.</span></p></div>
+    </div>
+    <div class="border-t border-slate-100 py-4 text-center text-xs text-slate-400">© <span id="yearNow"></span> Бібліотека ліцею. Усі права захищено.</div>
+  </footer>
+
+  <!-- Модальне вікно бронювання -->
+  <div id="bookingModal" class="modal-backdrop fixed inset-0 z-50 hidden items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="bookingTitle">
+    <div class="modal-panel max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-lift sm:max-w-lg sm:rounded-3xl sm:p-7">
+      <div class="mb-5 flex items-start justify-between"><div><p class="text-xs font-bold uppercase tracking-[.16em] text-brand-green">Бронювання книги</p><h2 id="bookingTitle" class="mt-1 text-xl font-bold">Підтверди бронювання</h2></div><button id="closeBooking" aria-label="Закрити" class="grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200">✕</button></div>
+      <div class="flex gap-4 rounded-xl bg-slate-50 p-3"><div id="bookingCover" class="h-24 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-200"></div><div class="min-w-0"><p id="bookingBookTitle" class="font-bold"></p><p id="bookingAuthor" class="mt-1 text-sm text-slate-500"></p><p id="bookingId" class="mt-2 font-mono text-xs text-slate-400"></p></div></div>
+      <form id="bookingForm" class="mt-5 space-y-4"><div><label for="bookingReader" class="mb-1.5 block text-sm font-medium">ПІБ читача</label><input id="bookingReader" required maxlength="120" class="w-full rounded-xl border border-slate-200 px-4 outline-none focus:border-brand-green"></div><div><label for="bookingTicket" class="mb-1.5 block text-sm font-medium">Номер читацького квитка</label><input id="bookingTicket" required maxlength="60" class="w-full rounded-xl border border-slate-200 px-4 outline-none focus:border-brand-green"></div><button id="confirmBookingBtn" type="submit" class="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-orange px-5 font-semibold text-white hover:bg-brand-orangeDark disabled:opacity-60">Підтвердити бронювання</button></form>
+      <div id="bookingMessage" role="status" class="mt-3 text-sm" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pb-[max(.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden">
+    <div class="mx-auto grid max-w-lg grid-cols-4">
+      <a href="#new" class="flex min-h-12 flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-500 hover:text-brand-green"><span class="text-lg">✦</span>Новинки</a>
+      <a href="#catalog" class="flex min-h-12 flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-500 hover:text-brand-green"><span class="text-lg">▤</span>Каталог</a>
+      <a href="#events" class="flex min-h-12 flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-500 hover:text-brand-green"><span class="text-lg">◷</span>Події</a>
+      <button id="mobileTicketBtn" class="flex min-h-12 flex-col items-center justify-center gap-1 text-[11px] font-medium text-slate-500 hover:text-brand-green"><span class="text-lg">▣</span>Мій квиток</button>
+    </div>
+  </nav>
+
+  <script>
+    'use strict';
+
+    // Встав сюди URL розгорнутого Google Apps Script Web App (Deploy → Web app).
+    // Якщо залишити порожнім, сайт працюватиме на демонстраційних даних.
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyfc5IjE-rQqU-gYjl8TMdMeTAwLWhpMwjI1ijjm0pfldqsB97W3ff_7VZZOmKRQczm/exec';
+
+    // Мокові дані мають ті самі ключі, що й JSON від Google Apps Script.
+    const MOCK_DATA = {
+      books: [
+        { 'ID':'B001','Назва':'Місто','Автор':'Валер’ян Підмогильний','Жанр':'Українська література','Рік':'1928','Опис':'Роман про людину, її амбіції та пошук себе у великому місті.','URL_обкладинки':'','Статус':'Вільна','Новинка':'Так' },
+        { 'ID':'B002','Назва':'Квіти для Елджернона','Автор':'Деніел Кіз','Жанр':'Наукова фантастика','Рік':'1966','Опис':'Зворушлива історія про інтелект, людяність і ціну наукового прориву.','URL_обкладинки':'','Статус':'Вільна','Новинка':'Так' },
+        { 'ID':'B003','Назва':'Тигролови','Автор':'Іван Багряний','Жанр':'Українська література','Рік':'1944','Опис':'Пригодницький роман про свободу, силу духу та незламність людини.','URL_обкладинки':'','Статус':'Заброньована','Новинка':'Ні' },
+        { 'ID':'B004','Назва':'1984','Автор':'Джордж Орвелл','Жанр':'Антиутопія','Рік':'1949','Опис':'Класичний роман про тоталітаризм, контроль і свободу думки.','URL_обкладинки':'','Статус':'Вільна','Новинка':'Ні' },
+        { 'ID':'B005','Назва':'Маленький принц','Автор':'Антуан де Сент-Екзюпері','Жанр':'Повість-казка','Рік':'1943','Опис':'Філософська казка про дружбу, відповідальність і найважливіше, невидиме для очей.','URL_обкладинки':'','Статус':'Вільна','Новинка':'Так' },
+        { 'ID':'B006','Назва':'Фізика майбутнього','Автор':'Мічіо Каку','Жанр':'Науково-популярна література','Рік':'2011','Опис':'Погляд на технології та наукові відкриття, які можуть змінити наше життя.','URL_обкладинки':'','Статус':'Заброньована','Новинка':'Ні' }
+      ],
+      events: [
+        { 'ID':'E001','Назва_події':'Книжковий клуб: читаємо разом','Дата':'2026-12-18','Час':'14:30','Місце':'Бібліотека ліцею','Опис':'Зустріч для тих, хто хоче поділитися враженнями від прочитаного та відкрити нові книжки.','URL_банера':'' },
+        { 'ID':'E002','Назва_події':'Тиждень української книги','Дата':'2026-12-22','Час':'12:00','Місце':'Актова зала','Опис':'Знайомимося із сучасними українськими авторами, літературою та цікавими фактами.','URL_банера':'' }
+      ]
+    };
+
+    const $ = (selector) => document.querySelector(selector);
+    const state = { books: [], events: [], selectedBook: null, reader: null, search: '', genre: '', status: '', debounce: null };
+    const STORAGE_KEY = 'lyceumLibraryReader_v1';
+
+    function text(value) { return value == null ? '' : String(value).trim(); }
+    function normalize(value) { return text(value).toLocaleLowerCase('uk-UA'); }
+    function safeStatus(value) { return normalize(value) === 'вільна' ? 'Вільна' : 'Заброньована'; }
+    function isYes(value) { return ['так','yes','true','1'].includes(normalize(value)); }
+    function escapeHTML(value) {
+      return text(value).replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+    }
+    function safeImageURL(value) {
+      const raw = text(value);
+      if (!raw) return '';
+      try { const url = new URL(raw, window.location.href); return ['http:','https:'].includes(url.protocol) ? url.href : ''; }
+      catch (_) { return ''; }
+    }
+    function placeholderCover() {
+      return `
+        <div class="w-full h-full min-h-[180px] flex items-center justify-center
+                    rounded-xl bg-slate-100 text-slate-400">
+          <svg xmlns="http://www.w3.org/2000/svg"
+               width="42" height="42" viewBox="0 0 24 24"
+               fill="none" stroke="currentColor"
+               stroke-width="1.4" stroke-linecap="round"
+               stroke-linejoin="round">
+            <path d="M12 7v14"/>
+            <path d="M3 18V5a2 2 0 0 1 2-2h3a4 4 0 0 1 4 4
+                     4 4 0 0 1 4-4h3a2 2 0 0 1 2 2v13
+                     a2 2 0 0 1-2 2h-3a4 4 0 0 0-4 2
+                     4 4 0 0 0-4-2H5a2 2 0 0 1-2-2z"/>
+          </svg>
+        </div>`;
+    }
+    // Викликається з onerror: HTML заглушки не можна безпечно вставити прямо в атрибут.
+    function showPlaceholder(img) { img.parentElement.innerHTML = placeholderCover(); }
+    function coverHTML(book, className = 'h-52') {
+      const url = safeImageURL(book['URL_обкладинки']);
+
+      if (!url) {
+        return `<div class="${className} overflow-hidden rounded-xl">
+          ${placeholderCover(book['Назва'])}
+        </div>`;
+      }
+
+      return `<div class="${className} flex items-center justify-center overflow-hidden rounded-xl bg-slate-50">
+        <img src="${escapeHTML(url)}"
+             alt="Обкладинка: ${escapeHTML(book['Назва'])}"
+             class="h-full max-w-full object-contain"
+             loading="lazy"
+             onerror="showPlaceholder(this)">
+      </div>`;
+    }
+    function setButtonLoading(button, loading, label) {
+      if (loading) { button.dataset.originalText = button.textContent; button.disabled = true; button.innerHTML = `<span class="spinner" aria-hidden="true"></span><span>${escapeHTML(label || 'Зачекай…')}</span>`; }
+      else { button.disabled = false; button.textContent = button.dataset.originalText || label || 'Надіслати'; }
+    }
+    async function requestData() {
+      if (!SCRIPT_URL.trim()) return structuredClone(MOCK_DATA);
+      const response = await fetch(SCRIPT_URL, { method:'GET', cache:'no-store' });
+      if (!response.ok) throw new Error(`GET: HTTP ${response.status}`);
+      const data = await response.json();
+      if (!data || !Array.isArray(data.books) || !Array.isArray(data.events)) throw new Error('Некоректний формат JSON: очікується { books: [], events: [] }.');
+      return data;
+    }
+    async function postAction(payload) {
+      if (!SCRIPT_URL.trim()) {
+        // Деморежим: симулює відповідь Apps Script, не записуючи дані на сервер.
+        await new Promise(resolve => setTimeout(resolve, 550));
+        if (payload.action === 'register') return { status:'ok', ticketId:`LIB-2026-${String(Math.floor(100 + Math.random()*900))}` };
+        if (payload.action === 'book') return { status:'ok', bookingId:`B-${String(Date.now()).slice(-6)}` };
+      }
+      const response = await fetch(SCRIPT_URL, {
+        method: 'POST',
+        // Не додавай Content-Type: application/json — це може спричинити CORS preflight.
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+        redirect: 'follow'
+      });
+      const raw = await response.text();
+      let result;
+      try { result = JSON.parse(raw); } catch (_) { throw new Error('Сервер повернув не JSON. Перевір doPost() у Google Apps Script.'); }
+      if (!response.ok) throw new Error(result.message || `POST: HTTP ${response.status}`);
+      if (result.status !== 'ok') throw new Error(result.message || 'Сервер не підтвердив операцію.');
+      return result;
+    }
+
+    function renderBookCard(book, compact=false) {
+      const free = safeStatus(book['Статус']) === 'Вільна';
+      const isNew = isYes(book['Новинка']);
+      return `<article class="snap-card flex min-w-[78%] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:shadow-soft sm:min-w-0">
+        <div class="relative p-3 pb-0">${coverHTML(book, 'h-52')}${isNew ? '<span class="absolute left-5 top-5 rounded-full bg-brand-orange px-2.5 py-1 text-[10px] font-bold text-white shadow-sm">Новинка</span>' : ''}</div>
+        <div class="flex flex-1 flex-col p-4 pt-3"><div class="flex items-start justify-between gap-2"><span class="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">${escapeHTML(book['Жанр'] || 'Без жанру')}</span><span class="shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${free ? 'bg-brand-greenSoft text-brand-greenDark' : 'bg-slate-100 text-slate-500'}">${free ? 'Вільна' : 'Заброньована'}</span></div>
+        <h3 class="mt-3 line-clamp-2 font-bold leading-snug text-slate-900">${escapeHTML(book['Назва'] || 'Без назви')}</h3><p class="mt-1 text-sm text-slate-500">${escapeHTML(book['Автор'] || 'Автор невідомий')}${text(book['Рік']) ? ` · ${escapeHTML(book['Рік'])}` : ''}</p>
+        ${compact ? '' : `<p class="mt-3 line-clamp-3 text-xs leading-5 text-slate-500">${escapeHTML(book['Опис'] || 'Опис відсутній.')}</p>`}
+        <div class="mt-auto flex items-center justify-between gap-2 pt-4"><span class="font-mono text-[10px] text-slate-400">${escapeHTML(book['ID'])}</span><button data-book-id="${escapeHTML(book['ID'])}" class="book-action min-h-10 rounded-lg px-3 text-xs font-semibold transition ${free ? 'bg-brand-orange text-white hover:bg-brand-orangeDark' : 'cursor-not-allowed bg-slate-100 text-slate-400'}" ${free ? '' : 'disabled'}>${free ? 'Забронювати' : 'Недоступна'}</button></div></div>
+      </article>`;
+    }
+    function renderNewBooks() {
+      const books = state.books.filter(book => isYes(book['Новинка']));
+      $('#newBooks').innerHTML = books.length ? books.map(book => renderBookCard(book, true)).join('') : '<p class="col-span-full rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">Поки що новинок немає.</p>';
+    }
+    function renderGenreFilters() {
+      const genres = [...new Set(state.books.map(b => text(b['Жанр'])).filter(Boolean))].sort((a,b) => a.localeCompare(b,'uk'));
+      const select = $('#genreFilter');
+      const current = state.genre;
+      select.innerHTML = '<option value="">Усі жанри</option>' + genres.map(g => `<option value="${escapeHTML(g)}">${escapeHTML(g)}</option>`).join('');
+      select.value = genres.includes(current) ? current : '';
+      state.genre = select.value;
+      $('#genreChips').innerHTML = `<button data-genre="" class="snap-card shrink-0 rounded-full border px-4 py-2 text-xs font-semibold ${!state.genre ? 'border-brand-green bg-brand-greenSoft text-brand-greenDark' : 'border-slate-200 text-slate-500'}">Усі жанри</button>` + genres.map(g => `<button data-genre="${escapeHTML(g)}" class="snap-card shrink-0 rounded-full border px-4 py-2 text-xs font-semibold ${state.genre === g ? 'border-brand-green bg-brand-greenSoft text-brand-greenDark' : 'border-slate-200 text-slate-500'}">${escapeHTML(g)}</button>`).join('');
+    }
+    function renderCatalog() {
+      const query = normalize(state.search);
+      const filtered = state.books.filter(book => {
+        const matchesQuery = !query || [book['Назва'],book['Автор'],book['ID']].some(v => normalize(v).includes(query));
+        const matchesGenre = !state.genre || text(book['Жанр']) === state.genre;
+        const matchesStatus = !state.status || safeStatus(book['Статус']) === state.status;
+        return matchesQuery && matchesGenre && matchesStatus;
+      });
+      $('#catalogCount').textContent = `Знайдено: ${filtered.length} з ${state.books.length}`;
+      $('#booksGrid').innerHTML = filtered.map(book => renderBookCard(book)).join('');
+      $('#emptyBooks').classList.toggle('hidden', filtered.length !== 0);
+    }
+    function formatDate(value) {
+      const raw = text(value);
+      if (!raw) return 'Дату уточнюйте';
+      const date = new Date(raw.length === 10 ? `${raw}T12:00:00` : raw);
+      if (Number.isNaN(date.getTime())) return raw;
+      return new Intl.DateTimeFormat('uk-UA',{day:'numeric',month:'long',year:'numeric'}).format(date);
+    }
+    // Google Таблиці віддають клітинку з часом як дату 1899-12-30T...Z (UTC).
+    function formatTime(value) {
+      const raw = text(value);
+      if (!raw) return 'Час уточнюється';
+      if (!/^\d{4}-\d{2}-\d{2}T/.test(raw)) return raw;
+      const date = new Date(raw);
+      if (Number.isNaN(date.getTime())) return raw;
+      return new Intl.DateTimeFormat('uk-UA',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Kiev'}).format(date);
+    }
+    function renderEvents() {
+      $('#eventsGrid').innerHTML = state.events.map(event => {
+        const banner = safeImageURL(event['URL_банера']);
+        return `<article class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="relative h-40 overflow-hidden ${banner ? 'bg-slate-100' : 'bg-gradient-to-br from-brand-green to-brand-orange'}">${banner ? `<img src="${escapeHTML(banner)}" alt="" class="h-full w-full object-cover" loading="lazy" onerror="this.remove()">` : '<div class="ticket-pattern flex h-full items-center justify-center text-5xl text-white/80">✦</div>'}<span class="absolute bottom-3 left-4 rounded-lg bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-700">${escapeHTML(formatDate(event['Дата']))}</span></div><div class="p-5"><h3 class="text-lg font-bold">${escapeHTML(event['Назва_події'] || 'Подія бібліотеки')}</h3><div class="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-500"><span>◷ ${escapeHTML(formatTime(event['Час']))}</span><span>⌖ ${escapeHTML(event['Місце'] || 'Місце уточнюється')}</span></div><p class="mt-4 text-sm leading-6 text-slate-600">${escapeHTML(event['Опис'] || '')}</p></div></article>`;
+      }).join('');
+      $('#emptyEvents').classList.toggle('hidden', state.events.length !== 0);
+      $('#eventsGrid').classList.toggle('hidden', state.events.length === 0);
+    }
+    function updateHeaderTicket() {
+      const reader = getReader();
+      $('#headerTicketId').textContent = reader?.ticketId || '';
+      $('#headerTicketId').classList.toggle('hidden', !reader);
+    }
+    function getReader() {
+      if (state.reader) return state.reader;
+      try { const value = localStorage.getItem(STORAGE_KEY); const reader = value ? JSON.parse(value) : null; return reader?.ticketId ? reader : null; }
+      catch (error) { console.warn('Не вдалося прочитати localStorage:', error); return null; }
+    }
+    function showTicket(reader) {
+      $('#registerFormWrap').classList.add('hidden');
+      $('#ticketArea').classList.remove('hidden');
+      $('#ticketName').textContent = reader.name || '';
+      $('#ticketGrade').textContent = reader.grade || '';
+      $('#ticketId').textContent = reader.ticketId || '';
+      $('#ticketQr').innerHTML = '';
+      if (window.QRCode) new QRCode($('#ticketQr'), { text: reader.ticketId, width: 104, height: 104, colorDark: '#17220b', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+      else $('#ticketQr').textContent = 'QR недоступний';
+      updateHeaderTicket();
+    }
+    function showRegistration() {
+      $('#registerFormWrap').classList.remove('hidden');
+      $('#ticketArea').classList.add('hidden');
+      $('#registerMessage').textContent = '';
+      $('#registerForm').reset();
+      updateHeaderTicket();
+    }
+    function openTicket() {
+      document.querySelector('#ticket').scrollIntoView({behavior:'smooth'});
+      const reader = getReader();
+      if (reader) showTicket(reader);
+      else $('#readerName').focus({preventScroll:true});
+    }
+    function openBooking(book) {
+      state.selectedBook = book;
+      $('#bookingBookTitle').textContent = text(book['Назва']);
+      $('#bookingAuthor').textContent = text(book['Автор']);
+      $('#bookingId').textContent = `ID: ${text(book['ID'])}`;
+      const cover = $('#bookingCover');
+      const url = safeImageURL(book['URL_обкладинки']);
+      cover.innerHTML = url ? `<img src="${escapeHTML(url)}" alt="" class="h-full w-full object-cover" onerror="showPlaceholder(this)">` : placeholderCover(book['Назва']);
+      const reader = getReader();
+      $('#bookingReader').value = reader?.name || '';
+      $('#bookingTicket').value = reader?.ticketId || '';
+      $('#bookingMessage').textContent = '';
+      $('#bookingMessage').className = 'mt-3 text-sm';
+      $('#bookingForm').classList.remove('hidden');
+      $('#bookingModal').classList.remove('hidden');
+      $('#bookingModal').classList.add('flex');
+      document.body.style.overflow = 'hidden';
+      setTimeout(() => $('#bookingReader').focus({preventScroll:true}), 100);
+    }
+    function closeBooking() {
+      $('#bookingModal').classList.add('hidden');
+      $('#bookingModal').classList.remove('flex');
+      document.body.style.overflow = '';
+      state.selectedBook = null;
+    }
+    function updateBookStatus(bookId) {
+      const book = state.books.find(item => text(item['ID']) === text(bookId));
+      if (book) book['Статус'] = 'Заброньована';
+      renderNewBooks(); renderCatalog();
+    }
+    function saveCanvasAsPNG(canvas, filename) {
+      const link = document.createElement('a');
+      link.download = filename;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    }
+    function exportTicketPNG() {
+      const reader = getReader();
+      if (!reader) return;
+      const qrCanvas = $('#ticketQr canvas');
+      const qrImg = $('#ticketQr img');
+      let qrData = '';
+      if (qrCanvas) qrData = qrCanvas.toDataURL('image/png');
+      else if (qrImg) qrData = qrImg.src;
+      const canvas = document.createElement('canvas');
+      canvas.width = 1000; canvas.height = 590;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,1000,590);
+      ctx.strokeStyle = '#67ac01'; ctx.lineWidth = 12; ctx.strokeRect(6,6,988,578);
+      ctx.fillStyle = '#67ac01'; ctx.fillRect(6,6,988,155);
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 27px Arial'; ctx.fillText('ЛІЦЕЙНА БІБЛІОТЕКА',55,65);
+      ctx.font = 'bold 48px Arial'; ctx.fillText('Читацький квиток',55,122);
+      ctx.fillStyle = '#64748b'; ctx.font = 'bold 18px Arial'; ctx.fillText('ЧИТАЧ',55,225);
+      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 34px Arial'; wrapCanvasText(ctx,reader.name,55,272,620,42);
+      ctx.fillStyle = '#64748b'; ctx.font = 'bold 18px Arial'; ctx.fillText('КЛАС',55,365);
+      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 27px Arial'; ctx.fillText(reader.grade,55,405);
+      ctx.fillStyle = '#64748b'; ctx.font = 'bold 18px Arial'; ctx.fillText('НОМЕР КВИТКА',55,465);
+      ctx.fillStyle = '#4f8500'; ctx.font = 'bold 32px monospace'; ctx.fillText(reader.ticketId,55,510);
+      ctx.fillStyle = '#f38a0a'; ctx.fillRect(6,565,988,19);
+      if (qrData) {
+        const qr = new Image();
+        qr.onload = () => { ctx.drawImage(qr,760,245,175,175); saveCanvasAsPNG(canvas,`chytatskyi-kvytok-${reader.ticketId}.png`); };
+        qr.onerror = () => saveCanvasAsPNG(canvas,`chytatskyi-kvytok-${reader.ticketId}.png`);
+        qr.src = qrData;
+      } else saveCanvasAsPNG(canvas,`chytatskyi-kvytok-${reader.ticketId}.png`);
+    }
+    function wrapCanvasText(ctx, value, x, y, maxWidth, lineHeight) {
+      const words = String(value || '').split(' '); let line = ''; let lineY = y;
+      for (const word of words) { const test = line ? `${line} ${word}` : word; if (ctx.measureText(test).width > maxWidth && line) { ctx.fillText(line,x,lineY); line = word; lineY += lineHeight; } else line = test; }
+      ctx.fillText(line,x,lineY);
+    }
+
+    $('#searchInput').addEventListener('input', event => {
+      $('#clearSearch').classList.toggle('hidden', !event.target.value);
+      clearTimeout(state.debounce);
+      state.debounce = setTimeout(() => { state.search = event.target.value; renderCatalog(); }, 180);
+    });
+    $('#clearSearch').addEventListener('click', () => { $('#searchInput').value=''; state.search=''; $('#clearSearch').classList.add('hidden'); renderCatalog(); $('#searchInput').focus(); });
+    $('#genreFilter').addEventListener('change', event => { state.genre=event.target.value; renderGenreFilters(); renderCatalog(); });
+    $('#statusFilter').addEventListener('change', event => { state.status=event.target.value; renderCatalog(); });
+    $('#genreChips').addEventListener('click', event => { const button=event.target.closest('[data-genre]'); if(!button)return; state.genre=button.dataset.genre; $('#genreFilter').value=state.genre; renderGenreFilters(); renderCatalog(); });
+    document.addEventListener('click', event => {
+      const button = event.target.closest('.book-action');
+      if (!button || button.disabled) return;
+      const book = state.books.find(item => text(item['ID']) === button.dataset.bookId);
+      if (book && safeStatus(book['Статус']) === 'Вільна') openBooking(book);
+    });
+    $('#bookingForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const book=state.selectedBook; if(!book)return;
+      const readerName=$('#bookingReader').value.trim(), ticketId=$('#bookingTicket').value.trim();
+      if(!readerName || !ticketId) { $('#bookingMessage').textContent='Заповни обидва поля.'; $('#bookingMessage').className='mt-3 text-sm text-red-600'; return; }
+      const button=$('#confirmBookingBtn'); setButtonLoading(button,true,'Надсилаємо…');
+      $('#bookingMessage').textContent='';
+      try {
+        const result=await postAction({action:'book',bookId:text(book['ID']),bookTitle:text(book['Назва']),readerName,ticketId});
+        updateBookStatus(book['ID']);
+        if (state.selectedBook !== book) return;
+        $('#bookingForm').classList.add('hidden');
+        $('#bookingMessage').className='mt-4 rounded-xl bg-brand-greenSoft p-4 text-sm text-brand-greenDark';
+        $('#bookingMessage').textContent=`Готово! Книгу заброньовано. Номер бронювання: ${result.bookingId || 'підтверджено'}.`;
+      } catch(error) {
+        console.error('Помилка бронювання:',error);
+        if (state.selectedBook !== book) return;
+        $('#bookingMessage').className='mt-3 text-sm text-red-600';
+        $('#bookingMessage').textContent=`Не вдалося забронювати: ${error.message}`;
+      } finally { setButtonLoading(button,false); }
+    });
+    $('#registerForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const form=event.currentTarget;
+      if(!form.reportValidity())return;
+      const button=$('#registerBtn');
+      const payload={action:'register',name:$('#readerName').value.trim(),grade:$('#readerGrade').value.trim(),email:$('#readerEmail').value.trim()};
+      if(!payload.name || !payload.grade) { $('#registerMessage').textContent='Заповни ПІБ і клас.'; $('#registerMessage').className='mt-3 text-sm text-red-600'; return; }
+      setButtonLoading(button,true,'Реєструємо…');
+      $('#registerMessage').textContent='';
+      try {
+        const result=await postAction(payload);
+        if(!result.ticketId)throw new Error('У відповіді сервера немає ticketId.');
+        const reader={...payload,ticketId:result.ticketId};
+        state.reader=reader;
+        let saved=true;
+        try { localStorage.setItem(STORAGE_KEY,JSON.stringify(reader)); }
+        catch(error) { saved=false; console.warn('Не вдалося зберегти квиток:',error); }
+        showTicket(reader);
+        $('#registerMessage').textContent=saved?'Квиток успішно створено.':'Квиток створено, але браузер не зміг його зберегти. Завантаж PNG.';
+        $('#registerMessage').className='mt-3 text-sm text-brand-greenDark';
+      } catch(error) {
+        console.error('Помилка реєстрації:',error);
+        $('#registerMessage').textContent=`Не вдалося створити квиток: ${error.message}`;
+        $('#registerMessage').className='mt-3 text-sm text-red-600';
+      } finally { setButtonLoading(button,false); }
+    });
+    $('#downloadTicketBtn').addEventListener('click',exportTicketPNG);
+    $('#printTicketBtn').addEventListener('click',()=>window.print());
+    $('#resetTicketBtn').addEventListener('click',()=>{
+      if(!confirm('Скинути збережений квиток у цьому браузері?'))return;
+      state.reader=null;
+      try { localStorage.removeItem(STORAGE_KEY); } catch(error) { console.warn('Не вдалося очистити localStorage:',error); }
+      showRegistration();
+    });
+    $('#headerTicketBtn').addEventListener('click',openTicket);
+    $('#heroTicketBtn').addEventListener('click',openTicket);
+    $('#mobileTicketBtn').addEventListener('click',openTicket);
+    $('#closeBooking').addEventListener('click',closeBooking);
+    $('#bookingModal').addEventListener('click',event=>{if(event.target===$('#bookingModal'))closeBooking();});
+    document.addEventListener('keydown',event=>{if(event.key==='Escape' && !$('#bookingModal').classList.contains('hidden'))closeBooking();});
+
+    async function init() {
+      $('#yearNow').textContent=new Date().getFullYear();
+      const savedReader=getReader();
+      if(savedReader)showTicket(savedReader);
+      updateHeaderTicket();
+      try {
+        const data=await requestData();
+        state.books=Array.isArray(data.books)?data.books:[];
+        state.events=Array.isArray(data.events)?data.events:[];
+        $('#heroBookCount').textContent=state.books.length;
+        $('#heroEventCount').textContent=state.events.length;
+        renderNewBooks(); renderGenreFilters(); renderCatalog(); renderEvents();
+      } catch(error) {
+        console.error('Помилка завантаження даних:',error);
+        $('#newBooks').innerHTML='<p class="col-span-full rounded-xl border border-red-100 bg-red-50 p-5 text-sm text-red-700">Не вдалося завантажити новинки. Перевір SCRIPT_URL та доступ до Web App.</p>';
+        $('#booksGrid').innerHTML='';
+        $('#emptyBooks').classList.remove('hidden');
+        $('#emptyBooks').innerHTML='<p class="font-semibold">Не вдалося завантажити каталог</p><p class="mt-1 text-sm text-slate-500">Перевір підключення до Google Apps Script і консоль браузера.</p>';
+        $('#eventsGrid').innerHTML='';
+        $('#emptyEvents').classList.remove('hidden');
+        $('#emptyEvents').textContent='Не вдалося завантажити події.';
+      }
+    }
+    init();
+  </script>
+</body>
+</html>
