@@ -2,7 +2,7 @@
 
 Вебсайт шкільної бібліотеки: каталог книг, новинки, події, бронювання та електронний читацький квиток із QR-кодом.
 
-**Сайт:** [Відкрити бібліотеку ліцею]([https://USERNAME.github.io/REPOSITORY/](https://ayakovyna-cyber.github.io/lyceum-library/))
+**Сайт:** [Відкрити бібліотеку ліцею]([https://ayakovyna-cyber.github.io/lyceum-library/])
 
 ## Стек технологій
 
